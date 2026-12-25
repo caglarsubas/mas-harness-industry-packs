@@ -320,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     pack_root = ROOT / "packs/banking"
     pack = load_pack(pack_root, common_root=ROOT / "common")
     common = load_pack(ROOT / "common")
-    if pack.manifest["metadata"]["id"] != "banking.financial-services" or pack.manifest["metadata"]["version"] != "0.3.0":
+    if pack.manifest["metadata"]["id"] != "banking.financial-services" or pack.manifest["metadata"]["version"] != "0.3.1":
         raise SystemExit("banking pack identity differs")
     if pack.files["contracts.lock.json"] != common.files["contracts.lock.json"] or pack.files["journey.yaml"] != common.files["journey.yaml"]:
         raise SystemExit("banking bindings are not byte copies of common.foundation")

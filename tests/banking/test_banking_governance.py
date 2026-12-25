@@ -55,16 +55,16 @@ def _with_file(pack, path: str, value) -> object:
 
 
 def test_vector_names_equal_contract_section_5() -> None:
-    assert len(STEMS) == 29
+    assert len(STEMS) == 46
     assert sorted(path.stem for path in (PACK_ROOT / "fixtures/governance").glob("*.json")) == STEMS
-    assert sum(stem.startswith("ready-") for stem in STEMS) == 5
+    assert sum(stem.startswith("ready-") for stem in STEMS) == 7
 
 
 def test_governance_form_meets_every_label() -> None:
     report, accepted = HANDLER.run_governance()
     assert accepted is True
-    assert report["vectorCount"] == 29 and report["vectorsMeetingLabel"] == 29 and report["mismatches"] == []
-    assert report["packVersion"] == "0.3.0"
+    assert report["vectorCount"] == 46 and report["vectorsMeetingLabel"] == 46 and report["mismatches"] == []
+    assert report["packVersion"] == "0.3.1"
     assert report["evidence"] == {"published": False, "runtimeEvidence": False, "assuranceEvidence": False, "tenantAcceptance": False}
 
 
@@ -260,3 +260,186 @@ def test_descriptor_is_the_contract_block() -> None:
     assert descriptor["packetId"] == "IND-BANK-003"
     assert [target["name"] for target in descriptor["targets"]] == ["governance-integrations", "readiness-evaluate"]
     assert all(target["acceptedVariables"] == {"PACK": {"const": "banking"}} for target in descriptor["targets"])
+
+
+# INV03 per node (issue 21): a child's declared mode equals the mode derived from its own subtree.
+def _case(stem: str) -> dict:
+    return copy.deepcopy(_vector(stem)["scenario"]["case"])
+
+
+def _code(case: dict, records) -> str | None:
+    try:
+        HANDLER.evaluate_case(case, records)
+    except HANDLER.Decision as decision:
+        return decision.code
+    return None
+
+
+def _child(mode: str, steps: list[dict], children: list[dict] | None = None) -> dict:
+    return {"childId": "synthetic.child.test", "declaredMode": mode, "steps": copy.deepcopy(steps), "children": children or []}
+
+
+def _agent(action: str) -> dict:
+    return {
+        "stepId": "step-test", "actionClass": action, "sideEffectCategory": "READ_ONLY", "executor": "AGENT", "enabled": True, "write": None,
+    }
+
+
+def _human_submit() -> dict:
+    return _case("ready-a2-human-submit")["steps"][2]
+
+
+@pytest.mark.parametrize(("mode", "code"), [("A1", None), ("A2", "DERIVED_MODE_MISMATCH"), ("A3", "DERIVED_MODE_MISMATCH")])
+def test_inv03_read_only_child_declares_exactly_its_derived_mode(mode: str, code: str | None, records) -> None:
+    case = _case("ready-a3-task-update")
+    case["children"] = [_child(mode, [_agent("read_evidence")])]
+    assert _code(case, records) == code
+
+
+@pytest.mark.parametrize(("mode", "code"), [("A1", None), ("A2", "DERIVED_MODE_MISMATCH")])
+def test_inv03_nested_child_and_sibling_are_judged_on_their_own(mode: str, code: str | None, records) -> None:
+    nested = _case("ready-a3-task-update")
+    nested["children"] = [_child("A1", [_agent("read_evidence")], [_child(mode, [_agent("read_evidence")])])]
+    assert _code(nested, records) == code
+    siblings = _case("ready-a3-task-update")
+    siblings["children"] = [_child("A1", [_agent("read_evidence")]), _child(mode, [_agent("read_evidence")])]
+    assert _code(siblings, records) == code
+
+
+def test_inv03_child_derives_from_its_subtree_not_only_its_own_steps(records) -> None:
+    grandchild = _child("A2", [_agent("prepare_action")])
+    case = _case("ready-a3-task-update")
+    case["children"] = [_child("A1", [_agent("read_evidence")], [grandchild])]
+    assert _code(case, records) == "DERIVED_MODE_MISMATCH"
+    case["children"] = [_child("A2", [_agent("read_evidence")], [grandchild])]
+    assert _code(case, records) is None
+    case["children"] = [grandchild]
+    assert _code(case, records) is None
+
+
+@pytest.mark.parametrize("mode", ["A2", "A3"])
+def test_inv03_human_only_child_stays_at_or_below_its_parent(mode: str, records) -> None:
+    case = _case("ready-a3-task-update")
+    case["children"] = [_child(mode, [_human_submit()])]
+    assert _code(case, records) is None
+    case = _case("ready-a1-read-only")
+    case["children"] = [_child(mode, [_human_submit()])]
+    assert _code(case, records) == "DERIVED_MODE_MISMATCH"
+
+
+def test_inv03_human_only_child_is_bound_by_its_immediate_parent(records) -> None:
+    case = _case("ready-a3-task-update")
+    case["children"] = [_child("A1", [_agent("read_evidence")], [_child("A2", [_human_submit()])])]
+    assert _code(case, records) == "DERIVED_MODE_MISMATCH"
+
+
+# Approval identities (issue 22): judged before maker-checker separation and quorum.
+def _approval_case(**fields) -> dict:
+    case = _case("ready-a3-task-update")
+    case["steps"][1]["write"]["approval"].update(fields)
+    return case
+
+
+MAKER, FIRST, SECOND = "synthetic.actor.maker-01", "synthetic.actor.checker-01", "synthetic.actor.checker-02"
+
+
+@pytest.mark.parametrize("field", ["requestId", "requesterRef"])
+@pytest.mark.parametrize("value", [None, "", " ", "ab", 0, ["synthetic.actor.maker-01"], "synthetic.actor.maker-01\n"])
+def test_malformed_request_or_requester_identity_blocks(field: str, value, records) -> None:
+    assert _code(_approval_case(**{field: value}), records) == "APPROVAL_IDENTITY_INVALID"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "ab", FIRST, {FIRST: 1, SECOND: 2}, [], [None, 0], ["", " "], [FIRST, " "], [FIRST, [SECOND]], [FIRST, {}], [FIRST, FIRST], [FIRST, SECOND, FIRST]],
+)
+def test_malformed_or_repeated_approvers_block(value, records) -> None:
+    assert _code(_approval_case(approverRefs=value), records) == "APPROVAL_IDENTITY_INVALID"
+
+
+def test_quorum_and_self_approval_are_judged_on_stable_identities(records) -> None:
+    assert _code(_approval_case(), records) is None
+    assert _code(_approval_case(approverRefs=[FIRST]), records) == "APPROVER_QUORUM_NOT_MET"
+    assert _code(_approval_case(requiredQuorum=3), records) == "APPROVER_QUORUM_NOT_MET"
+    assert _code(_approval_case(approverRefs=[MAKER, FIRST]), records) == "SELF_APPROVAL"
+    assert _code(_approval_case(approverRefs=[MAKER, MAKER]), records) == "APPROVAL_IDENTITY_INVALID"
+
+
+# Evaluation instant (issue 23): decisionTime <= evaluationTime < expiresAt, on a fixed instant.
+@pytest.mark.parametrize(
+    ("instant", "code"),
+    [
+        ("2026-01-15T11:59:59Z", "APPROVAL_NOT_YET_DECIDED"),
+        ("2026-01-15T12:00:00Z", None),
+        ("2026-01-16T11:59:59Z", None),
+        ("2026-01-16T12:00:00Z", "APPROVAL_EXPIRED"),
+        ("2026-01-17T12:00:00Z", "APPROVAL_EXPIRED"),
+    ],
+)
+def test_approval_counts_only_inside_its_interval(instant: str, code: str | None, records) -> None:
+    case = _case("ready-a3-task-update")
+    case["evaluationTime"] = instant
+    assert _code(case, records) == code
+
+
+@pytest.mark.parametrize("stem", ["ready-a1-read-only", "ready-a3-task-update"])
+def test_case_without_a_valid_instant_is_refused(stem: str, records) -> None:
+    case = _case(stem)
+    del case["evaluationTime"]
+    with pytest.raises(HANDLER.Refusal, match="fields are not closed: case"):
+        HANDLER.evaluate_case(case, records)
+    for value in (None, "", "yesterday", "2026-02-30T12:00:00Z"):
+        case["evaluationTime"] = value
+        with pytest.raises(ValueError):
+            HANDLER.evaluate_case(case, records)
+
+
+def test_no_vector_reads_the_wall_clock(pack, records, monkeypatch: pytest.MonkeyPatch) -> None:
+    class NoClock(HANDLER.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            raise AssertionError("the wall clock was read")
+
+        utcnow = today = now
+
+    monkeypatch.setattr(HANDLER, "datetime", NoClock)
+    assert not hasattr(HANDLER, "time")
+    for stem in STEMS:
+        value = _vector(stem)
+        assert HANDLER.evaluate_vector(stem, value, records, pack) == value["expectedDecision"]
+
+
+# Waiver evidence (issue 24): identities and scope come before the active-waiver reason; promotion always stays blocked.
+def _waiver_code(records, *, assessed: str | None = None, **fields) -> str:
+    scenario = copy.deepcopy(_vector("fail-active-waiver-promotion-blocked")["scenario"])
+    scenario["waiver"].update(fields)
+    if assessed is not None:
+        scenario["assessedScopeId"] = assessed
+    with pytest.raises(HANDLER.Decision) as caught:
+        HANDLER.evaluate_waiver(scenario, records)
+    return caught.value.code
+
+
+@pytest.mark.parametrize("field", ["scopeId", "approvalRequestId"])
+@pytest.mark.parametrize("value", [None, "", " ", "ab", 0, []])
+def test_waiver_without_a_stable_scope_or_request_is_incomplete(field: str, value, records) -> None:
+    assert _waiver_code(records, **{field: value}) == "WAIVER_INCOMPLETE"
+
+
+def test_waiver_scope_must_match_the_assessed_scope(records) -> None:
+    assert _waiver_code(records, scopeId="synthetic.case.waiver-scope-02") == "WAIVER_SCOPE_MISMATCH"
+    assert _waiver_code(records, assessed="synthetic.case.waiver-scope-02") == "WAIVER_SCOPE_MISMATCH"
+    assert _waiver_code(records, expiresAt="2026-01-15T12:00:00Z", scopeId=None) == "WAIVER_EXPIRED"
+    assert _waiver_code(records) == "WAIVER_DOES_NOT_SATISFY_PROMOTION"
+
+
+def test_waiver_scenario_names_the_assessed_scope(records) -> None:
+    scenario = copy.deepcopy(_vector("fail-active-waiver-promotion-blocked")["scenario"])
+    del scenario["assessedScopeId"]
+    with pytest.raises(HANDLER.Refusal, match="fields are not closed: waiver scenario"):
+        HANDLER.evaluate_waiver(scenario, records)
+    scenario = copy.deepcopy(_vector("fail-active-waiver-promotion-blocked")["scenario"])
+    del scenario["waiver"]["scopeId"]
+    with pytest.raises(HANDLER.Decision) as caught:
+        HANDLER.evaluate_waiver(scenario, records)
+    assert caught.value.code == "WAIVER_FIELDS_NOT_CLOSED"

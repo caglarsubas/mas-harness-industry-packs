@@ -2,7 +2,7 @@ apiVersion: harness.planeon.ai/industry-pack/v1alpha1
 kind: IndustryPack
 metadata:
   id: banking.financial-services
-  version: 0.3.0
+  version: 0.3.1
   title: Banking business objectives, accountable roles, glossary, ontology, KPI definitions, synthetic answer sets, data readiness, and governance integrations
   industry: banking
   license: Apache-2.0
@@ -187,9 +187,36 @@ content:
     - id: banking.governance.vector.fail-active-waiver-promotion-blocked
       stage: governance-and-regulation
       path: fixtures/governance/fail-active-waiver-promotion-blocked.json
+    - id: banking.governance.vector.fail-approval-before-decision
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approval-before-decision.json
+    - id: banking.governance.vector.fail-approval-expired-at-action
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approval-expired-at-action.json
+    - id: banking.governance.vector.fail-approval-request-id-invalid
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approval-request-id-invalid.json
+    - id: banking.governance.vector.fail-approver-quorum-short
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approver-quorum-short.json
+    - id: banking.governance.vector.fail-approver-ref-not-stable
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approver-ref-not-stable.json
+    - id: banking.governance.vector.fail-approver-refs-not-list
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approver-refs-not-list.json
+    - id: banking.governance.vector.fail-approver-repeated
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-approver-repeated.json
     - id: banking.governance.vector.fail-case-above-profile
       stage: governance-and-regulation
       path: fixtures/governance/fail-case-above-profile.json
+    - id: banking.governance.vector.fail-child-derived-mode-mismatch
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-child-derived-mode-mismatch.json
+    - id: banking.governance.vector.fail-child-human-above-parent
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-child-human-above-parent.json
     - id: banking.governance.vector.fail-child-mode-missing
       stage: governance-and-regulation
       path: fixtures/governance/fail-child-mode-missing.json
@@ -217,15 +244,24 @@ content:
     - id: banking.governance.vector.fail-mode-mismatch
       stage: governance-and-regulation
       path: fixtures/governance/fail-mode-mismatch.json
+    - id: banking.governance.vector.fail-nested-child-derived-mode
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-nested-child-derived-mode.json
     - id: banking.governance.vector.fail-profile-above-case
       stage: governance-and-regulation
       path: fixtures/governance/fail-profile-above-case.json
     - id: banking.governance.vector.fail-readiness-flag-not-disbursement
       stage: governance-and-regulation
       path: fixtures/governance/fail-readiness-flag-not-disbursement.json
+    - id: banking.governance.vector.fail-requester-ref-invalid
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-requester-ref-invalid.json
     - id: banking.governance.vector.fail-self-approval
       stage: governance-and-regulation
       path: fixtures/governance/fail-self-approval.json
+    - id: banking.governance.vector.fail-sibling-child-derived-mode
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-sibling-child-derived-mode.json
     - id: banking.governance.vector.fail-submitted-not-won
       stage: governance-and-regulation
       path: fixtures/governance/fail-submitted-not-won.json
@@ -238,9 +274,18 @@ content:
     - id: banking.governance.vector.fail-upload-not-acceptance
       stage: governance-and-regulation
       path: fixtures/governance/fail-upload-not-acceptance.json
+    - id: banking.governance.vector.fail-waiver-approval-request-missing
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-waiver-approval-request-missing.json
     - id: banking.governance.vector.fail-waiver-missing-compensating-control
       stage: governance-and-regulation
       path: fixtures/governance/fail-waiver-missing-compensating-control.json
+    - id: banking.governance.vector.fail-waiver-scope-mismatch
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-waiver-scope-mismatch.json
+    - id: banking.governance.vector.fail-waiver-scope-missing
+      stage: governance-and-regulation
+      path: fixtures/governance/fail-waiver-scope-missing.json
     - id: banking.governance.vector.ready-a1-read-only
       stage: governance-and-regulation
       path: fixtures/governance/ready-a1-read-only.json
@@ -250,6 +295,12 @@ content:
     - id: banking.governance.vector.ready-a3-task-update
       stage: governance-and-regulation
       path: fixtures/governance/ready-a3-task-update.json
+    - id: banking.governance.vector.ready-child-derived-modes
+      stage: governance-and-regulation
+      path: fixtures/governance/ready-child-derived-modes.json
+    - id: banking.governance.vector.ready-child-human-only
+      stage: governance-and-regulation
+      path: fixtures/governance/ready-child-human-only.json
     - id: banking.governance.vector.ready-downgrade-after-failed-check
       stage: governance-and-regulation
       path: fixtures/governance/ready-downgrade-after-failed-check.json

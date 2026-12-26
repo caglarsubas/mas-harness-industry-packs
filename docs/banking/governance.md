@@ -19,7 +19,7 @@ promotion. Every record is pack-local data checked by `ci/handlers/ind_bank_003.
 | Deployer-duty evidence map (candidates only) | `controls/ai-act-deployer-map.json` | governance-and-regulation |
 | Four questionnaires | `questions/governance/*.yaml`, `questions/integrations/declarations.yaml` | as declared |
 | Governance rule `banking.governance.block-unsafe-action` | `rules/governance.json` | governance-and-regulation |
-| 29 labelled vectors | `fixtures/governance/*.json` | governance-and-regulation |
+| 29 labelled vectors (46 since 0.3.1) | `fixtures/governance/*.json` | governance-and-regulation |
 
 `ControlRequirement` and `IntegrationDeclaration` are not available in the bound contracts release, so both stay
 `NOT_AVAILABLE_IN_BOUND_RELEASE` and the pack keeps them as pack-local record sets. No schema bytes are copied.
@@ -92,6 +92,32 @@ the tenant role's ruling.
 
 The map's own `namedGap` text says what each gap is. The pack closes no named gap: where a row names a pack evidence
 slot, the slot is the pack's contribution, and every gap marked "yes" stays tenant-side evidence.
+
+## What 0.3.1 changes
+
+Banking 0.3.1 hardens the reference evidence of this slice. It adds 17 labelled vectors, so `fixtures/governance/`
+now holds 46. No record set, questionnaire or rule changes. The new checks only block more; no vector of 0.3.0 changes
+its label.
+
+- **Derived mode at every child.** A child with at least one agent step in its subtree (its own steps and those of all
+  its descendants) declares exactly the mode derived from that subtree, as the case itself does. A child without an
+  agent step in its subtree has no derived mode; its declared mode may not exceed that of its immediate parent. Either
+  breach is `DERIVED_MODE_MISMATCH`. The earlier reasons `CHILD_MODE_MISSING` and `SUMMARY_BROADENS_CHILD` still come
+  first.
+- **Approval identities.** `requestId` and `requesterRef` are stable identifiers, and `approverRefs` is a non-empty list
+  of stable identifiers without a repeat. Anything else is `APPROVAL_IDENTITY_INVALID`, decided before self-approval and
+  quorum. Fewer approvers than `requiredQuorum` stays `APPROVER_QUORUM_NOT_MET`.
+- **A fixed evaluation instant.** Every autonomy case carries `evaluationTime`, a fixed UTC instant. It is never the wall
+  clock and never derived from the evidence. An approval counts only when
+  `decisionTime <= evaluationTime < expiresAt`; before that it is `APPROVAL_NOT_YET_DECIDED`, at or after expiry it is
+  `APPROVAL_EXPIRED`. A case without the instant is refused.
+- **Waiver scope.** A waiver scenario names the scope it is assessed for (`assessedScopeId`). A waiver whose `scopeId` or
+  `approvalRequestId` is not a stable identifier is `WAIVER_INCOMPLETE`; one for another scope is
+  `WAIVER_SCOPE_MISMATCH`. Only a complete waiver for the assessed scope gets the active-waiver reason, and promotion
+  stays blocked in every case.
+
+The tenant readiness evaluator below does not take an evaluation instant in 0.3.1. The same rule for its input is
+separate work, and its limits are unchanged.
 
 ## Readiness evaluator: two entry forms
 

@@ -9,6 +9,7 @@
   "scenario": {
     "case": {
       "caseId": "synthetic.case.fail-a3-agent-submit",
+      "evaluationTime": "2026-01-15T13:00:00Z",
       "declaredMode": "A3",
       "preparationScope": "A2",
       "profiles": [

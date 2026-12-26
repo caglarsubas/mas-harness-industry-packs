@@ -1,0 +1,85 @@
+{
+  "apiVersion": "harness.planeon.ai/industry-governance-vector/v1alpha1",
+  "kind": "IndustryGovernanceVector",
+  "id": "banking.governance.vector.fail-child-human-above-parent",
+  "stage": "governance-and-regulation",
+  "synthetic": true,
+  "family": "autonomy",
+  "summary": "A child with only a human submit step declares A2 under an A1 parent.",
+  "scenario": {
+    "case": {
+      "caseId": "synthetic.case.fail-child-human-above-parent",
+      "evaluationTime": "2026-01-15T13:00:00Z",
+      "declaredMode": "A1",
+      "preparationScope": "A1",
+      "profiles": [
+        "IP18"
+      ],
+      "checkResults": {
+        "compatibility": "PASS",
+        "capability": "PASS",
+        "protectedPolicy": "PASS"
+      },
+      "effectiveMode": "A1",
+      "steps": [
+        {
+          "stepId": "step-01",
+          "actionClass": "read_evidence",
+          "sideEffectCategory": "READ_ONLY",
+          "executor": "AGENT",
+          "enabled": true,
+          "write": null
+        }
+      ],
+      "children": [
+        {
+          "childId": "synthetic.child.01",
+          "declaredMode": "A2",
+          "steps": [
+            {
+              "stepId": "step-02",
+              "actionClass": "submit",
+              "sideEffectCategory": "IRREVERSIBLE_WRITE",
+              "executor": "HUMAN_ROLE",
+              "enabled": true,
+              "write": {
+                "policyReferenceId": "banking.policy.synthetic-write-policy",
+                "approval": {
+                  "requestId": "synthetic.approval-request.case-01",
+                  "approvalType": "MUTATION",
+                  "status": "APPROVED",
+                  "requesterRef": "synthetic.actor.maker-01",
+                  "approverRefs": [
+                    "synthetic.actor.checker-01",
+                    "synthetic.actor.checker-02"
+                  ],
+                  "requiredQuorum": 2,
+                  "decisionTime": "2026-01-15T12:00:00Z",
+                  "expiresAt": "2026-01-16T12:00:00Z"
+                },
+                "receiptRequirementId": "banking.requirement.durable-receipt",
+                "idempotencyRequirementId": "banking.requirement.idempotency",
+                "compensationMode": "OUTCOME_REVIEW_ONLY",
+                "compensationReferenceId": "banking.reference.synthetic-outcome-review",
+                "scopedAccessReferenceId": "banking.access-reference.synthetic-scope",
+                "taskScope": null
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expectedDecision": {
+    "status": "BLOCKED",
+    "reasonCodes": [
+      "DERIVED_MODE_MISMATCH"
+    ]
+  },
+  "evidence": {
+    "published": false,
+    "runtimeEvidence": false,
+    "assuranceEvidence": false,
+    "tenantAcceptance": false
+  }
+}

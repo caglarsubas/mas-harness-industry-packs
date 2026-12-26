@@ -7,6 +7,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -26,9 +27,9 @@ from planeon_industry_packs.readiness import personal_data_hits  # noqa: E402
 
 PACK_ROOT = ROOT / "packs/banking"
 PACK_ID = "banking.financial-services"
-PACK_VERSION = "0.3.0"
-PACK_FILE_COUNT = 79
-PACK_RESOURCE_COUNT = 76
+PACK_VERSION = "0.3.1"
+PACK_FILE_COUNT = 96
+PACK_RESOURCE_COUNT = 93
 EVALUATOR_INPUT = ROOT / "tests/fixtures/banking/evaluator/input"
 EVALUATOR_EXPECTED = ROOT / "tests/fixtures/banking/evaluator/expected.json"
 STAGE = "governance-and-regulation"
@@ -37,8 +38,8 @@ EVIDENCE = {"published": False, "runtimeEvidence": False, "assuranceEvidence": F
 
 # Predecessor binding (CONTRACT section 6): the post-edit bytes of 001 and 002, frozen at build.
 PREDECESSOR_FILE_DIGESTS = {
-    "ci/handlers/ind_bank_001.py": "b7b8ec389d245b11f2279582bd50b793d23357d791bfece65d87948665afb2ef",
-    "ci/handlers/ind_bank_002.py": "8e3a48e85249f2db89ec6a103e74bf158139a36e2a524b4651fb58cda90f87b6",
+    "ci/handlers/ind_bank_001.py": "23ffe5993e3b3328e13676d9663d2069ca11604a28965c6e94caeb9c1ee83002",
+    "ci/handlers/ind_bank_002.py": "1d72372757a16b6c6e947da0516c45d8fdfd2ceb8c36888e44841264a28617d9",
 }
 PREDECESSOR_MODULE = "ind_bank_001_for_ind_bank_003"
 
@@ -90,6 +91,23 @@ EXPECTED_VECTORS = {
     "fail-expired-waiver": "WAIVER_EXPIRED",
     "fail-waiver-missing-compensating-control": "WAIVER_MISSING_COMPENSATING_CONTROL",
     "fail-active-waiver-promotion-blocked": "WAIVER_DOES_NOT_SATISFY_PROMOTION",
+    "fail-child-derived-mode-mismatch": "DERIVED_MODE_MISMATCH",
+    "fail-nested-child-derived-mode": "DERIVED_MODE_MISMATCH",
+    "fail-sibling-child-derived-mode": "DERIVED_MODE_MISMATCH",
+    "fail-child-human-above-parent": "DERIVED_MODE_MISMATCH",
+    "ready-child-derived-modes": None,
+    "ready-child-human-only": None,
+    "fail-approval-request-id-invalid": "APPROVAL_IDENTITY_INVALID",
+    "fail-requester-ref-invalid": "APPROVAL_IDENTITY_INVALID",
+    "fail-approver-refs-not-list": "APPROVAL_IDENTITY_INVALID",
+    "fail-approver-ref-not-stable": "APPROVAL_IDENTITY_INVALID",
+    "fail-approver-repeated": "APPROVAL_IDENTITY_INVALID",
+    "fail-approver-quorum-short": "APPROVER_QUORUM_NOT_MET",
+    "fail-approval-before-decision": "APPROVAL_NOT_YET_DECIDED",
+    "fail-approval-expired-at-action": "APPROVAL_EXPIRED",
+    "fail-waiver-scope-missing": "WAIVER_INCOMPLETE",
+    "fail-waiver-approval-request-missing": "WAIVER_INCOMPLETE",
+    "fail-waiver-scope-mismatch": "WAIVER_SCOPE_MISMATCH",
 }
 INVARIANTS = {
     "INV01": "Installing a pack MUST NOT create data grants, execution rights or business authority.",
@@ -179,7 +197,9 @@ QUESTION_FIELDS = {"id", "prompt", "responseType", "required", "choices", "multi
 RESPONSE_TYPES = {"choice", "boolean", "string", "number"}
 RULE_FIELDS = {"apiVersion", "kind", "id", "stage", "when", "action"}
 VECTOR_FIELDS = {"apiVersion", "kind", "id", "stage", "synthetic", "family", "summary", "scenario", "expectedDecision", "evidence"}
-CASE_FIELDS = {"caseId", "declaredMode", "preparationScope", "profiles", "checkResults", "effectiveMode", "steps", "children"}
+CASE_FIELDS = {
+    "caseId", "evaluationTime", "declaredMode", "preparationScope", "profiles", "checkResults", "effectiveMode", "steps", "children",
+}
 CHILD_FIELDS = {"childId", "declaredMode", "steps", "children"}
 STEP_FIELDS = {"stepId", "actionClass", "sideEffectCategory", "executor", "enabled", "write"}
 WRITE_FIELDS = {
@@ -189,7 +209,10 @@ WRITE_FIELDS = {
 APPROVAL_FIELDS = {"requestId", "approvalType", "status", "requesterRef", "approverRefs", "requiredQuorum", "decisionTime", "expiresAt"}
 CHECK_FIELDS = {"compatibility", "capability", "protectedPolicy"}
 CLAIM_FIELDS = {"state", "evidenceKind"}
+WAIVER_SCENARIO_FIELDS = {"evaluationTime", "assessedScopeId", "waiver"}
 COMPENSATION_MODES = {"COMPENSATE", "OUTCOME_REVIEW_ONLY"}
+# The stable-identifier form ci/handlers/ind_wg_003.py applies, copied as a pattern.
+STABLE_ID = re.compile(r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$")
 
 
 class Refusal(ValueError):
@@ -210,6 +233,10 @@ def _closed(value: Any, fields: set[str], label: str, *, optional: frozenset[str
     if not isinstance(value, dict) or not (fields - optional) <= set(value) <= fields:
         raise Refusal(f"fields are not closed: {label}")
     return value
+
+
+def _is_stable(value: Any) -> bool:
+    return isinstance(value, str) and STABLE_ID.fullmatch(value) is not None
 
 
 def _keys(value: Any) -> list[str]:
@@ -404,6 +431,27 @@ def _children(node: dict[str, Any]):
         yield from _children(child)
 
 
+def check_child_modes(node: dict[str, Any], actions: dict[str, Any], rank: dict[str, int]) -> None:
+    """Every child, in pre-order: its declared mode equals the mode derived from its own subtree's agent steps.
+
+    A subtree without an agent step has no derived mode; its declared mode only may not exceed its parent's.
+    """
+    for child in node.get("children", []):
+        declared = rank[child["declaredMode"]]
+        agent_ranks = [
+            min(rank[mode] for mode in actions[step["actionClass"]]["agentModes"])
+            for step, _, _ in _walk(child, child["declaredMode"], True)
+            if step["executor"] == "AGENT"
+        ]
+        if agent_ranks:
+            agrees = declared == max(agent_ranks)
+        else:
+            agrees = declared <= rank[node["declaredMode"]]
+        if not agrees:
+            raise Decision("DERIVED_MODE_MISMATCH")
+        check_child_modes(child, actions, rank)
+
+
 def evaluate_case(case: dict[str, Any], records: dict[str, Any]) -> None:
     """Raise Decision with the first failing reason code; return when the case is READY."""
     autonomy = records["controls/autonomy-policy.json"]
@@ -413,6 +461,8 @@ def evaluate_case(case: dict[str, Any], records: dict[str, Any]) -> None:
     profiles = {item["profileId"]: item for item in records["controls/integration-declarations.json"]["declarations"]}
     _closed(case, CASE_FIELDS, "case")
     _closed(case["checkResults"], CHECK_FIELDS, "checkResults")
+    # Read here, so that a case without a write still needs a valid instant. It is never the wall clock.
+    evaluation_time = _time(case["evaluationTime"], "evaluationTime")
     declared = case["declaredMode"]
     if declared not in rank:
         raise Decision("DECLARED_MODE_UNKNOWN")
@@ -448,11 +498,12 @@ def evaluate_case(case: dict[str, Any], records: dict[str, Any]) -> None:
                 raise Decision("EXECUTOR_MISMATCH")
             if mode not in action["humanExecutorModes"]:
                 raise Decision("ACTION_NOT_ADMITTED_AT_MODE")
-        check_write(step, action, autonomy)
+        check_write(step, action, autonomy, evaluation_time)
 
     derived = max((min(rank[mode] for mode in actions[step["actionClass"]]["agentModes"]) for step, _, _ in steps if step["executor"] == "AGENT"), default=1)
     if derived != rank[declared]:
         raise Decision("DERIVED_MODE_MISMATCH")
+    check_child_modes(case, actions, rank)
 
     for profile_id in case["profiles"]:
         profile = profiles.get(profile_id)
@@ -481,7 +532,7 @@ def evaluate_case(case: dict[str, Any], records: dict[str, Any]) -> None:
                 raise Decision("EXECUTION_NOT_DISABLED_AFTER_FAILED_CHECK")
 
 
-def check_write(step: dict[str, Any], action: dict[str, Any], autonomy: dict[str, Any]) -> None:
+def check_write(step: dict[str, Any], action: dict[str, Any], autonomy: dict[str, Any], evaluation_time: datetime) -> None:
     write = step["write"]
     if not action["approvalRequired"]:
         if write is not None:
@@ -498,11 +549,23 @@ def check_write(step: dict[str, Any], action: dict[str, Any], autonomy: dict[str
     _closed(approval, APPROVAL_FIELDS, "approval")
     if approval["approvalType"] != autonomy["approvalType"] or approval["status"] != "APPROVED":
         raise Decision("MISSING_APPROVAL")
-    if _time(approval["expiresAt"], "expiresAt") <= _time(approval["decisionTime"], "decisionTime"):
+    decision_time, expires_at = _time(approval["decisionTime"], "decisionTime"), _time(approval["expiresAt"], "expiresAt")
+    if expires_at <= decision_time:
         raise Decision("MISSING_APPROVAL")
-    if approval["requesterRef"] in approval["approverRefs"]:
+    approvers = approval["approverRefs"]
+    if not _is_stable(approval["requestId"]) or not _is_stable(approval["requesterRef"]):
+        raise Decision("APPROVAL_IDENTITY_INVALID")
+    if not isinstance(approvers, list) or not approvers or not all(_is_stable(item) for item in approvers):
+        raise Decision("APPROVAL_IDENTITY_INVALID")
+    if len(approvers) != len(set(approvers)):
+        raise Decision("APPROVAL_IDENTITY_INVALID")
+    if evaluation_time < decision_time:
+        raise Decision("APPROVAL_NOT_YET_DECIDED")
+    if evaluation_time >= expires_at:
+        raise Decision("APPROVAL_EXPIRED")
+    if approval["requesterRef"] in approvers:
         raise Decision("SELF_APPROVAL")
-    if type(approval["requiredQuorum"]) is not int or approval["requiredQuorum"] < 2 or len(set(approval["approverRefs"])) < approval["requiredQuorum"]:
+    if type(approval["requiredQuorum"]) is not int or approval["requiredQuorum"] < 2 or len(approvers) < approval["requiredQuorum"]:
         raise Decision("APPROVER_QUORUM_NOT_MET")
     if not write["receiptRequirementId"]:
         raise Decision("MISSING_RECEIPT")
@@ -537,7 +600,7 @@ def evaluate_claims(claims: Any, records: dict[str, Any]) -> None:
 
 def evaluate_waiver(scenario: dict[str, Any], records: dict[str, Any]) -> None:
     policy = records["controls/waiver-policy.json"]
-    _closed(scenario, {"evaluationTime", "waiver"}, "waiver scenario")
+    _closed(scenario, WAIVER_SCENARIO_FIELDS, "waiver scenario")
     waiver = scenario["waiver"]
     if not isinstance(waiver, dict) or set(waiver) != set(policy["requiredFields"]):
         raise Decision("WAIVER_FIELDS_NOT_CLOSED")
@@ -552,6 +615,10 @@ def evaluate_waiver(scenario: dict[str, Any], records: dict[str, Any]) -> None:
         raise Decision("WAIVER_CONTROL_UNKNOWN")
     if waiver["renewable"] is not policy["renewable"] or not waiver["justificationEvidenceIds"]:
         raise Decision("WAIVER_INCOMPLETE")
+    if not _is_stable(waiver["scopeId"]) or not _is_stable(waiver["approvalRequestId"]):
+        raise Decision("WAIVER_INCOMPLETE")
+    if waiver["scopeId"] != scenario["assessedScopeId"]:
+        raise Decision("WAIVER_SCOPE_MISMATCH")
     # A complete, active waiver documents an exception only: promotion stays blocked.
     raise Decision(policy["promotionReasonCode"])
 

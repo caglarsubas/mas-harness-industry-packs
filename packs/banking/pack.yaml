@@ -2,7 +2,7 @@ apiVersion: harness.planeon.ai/industry-pack/v1alpha1
 kind: IndustryPack
 metadata:
   id: banking.financial-services
-  version: 0.3.1
+  version: 0.3.2
   title: Banking business objectives, accountable roles, glossary, ontology, KPI definitions, synthetic answer sets, data readiness, and governance integrations
   industry: banking
   license: Apache-2.0
@@ -66,6 +66,9 @@ content:
     - id: banking.data.readiness-policy
       stage: data-readiness
       path: data/readiness-policy.json
+    - id: banking.data.record-types
+      stage: data-readiness
+      path: data/record-types.json
   ontologies:
     - id: banking.domain.ontology
       stage: domain-and-outcomes

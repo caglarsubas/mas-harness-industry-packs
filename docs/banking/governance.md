@@ -29,6 +29,9 @@ promotion. Every record is pack-local data checked by `ci/handlers/ind_bank_003.
 Each case declares a mode: A1 evidence, A2 prepared action, A3 bounded execution. Every step names an action class,
 its executor and its approval.
 
+Write every time in a case or a waiver in full, as YYYY-MM-DDTHH:MM:SSZ with all leading zeros (2026-01-05T09:00:00Z);
+any other form is refused.
+
 | Action class | Side-effect category | Agent may execute at | Executor when not the agent | Approval and receipt |
 |--------------|----------------------|----------------------|-----------------------------|----------------------|
 | read_evidence | READ_ONLY | A1, A2, A3 | - | none; source receipt |
@@ -37,10 +40,12 @@ its executor and its approval.
 | task_update | REVERSIBLE_WRITE | A3 only | - | the write rules; scope is the case's own task |
 | approve_payment | IRREVERSIBLE_WRITE | never | human role, any mode | approved MUTATION request, distinct approver quorum |
 
-The derived mode is the least mode whose agent set covers every agent-executed step. It must equal the declared mode,
-and it is judged on the declarations before any check result. Every child declares its own mode; a missing child mode
-blocks and is never inherited, and a summary mode never broadens a child. Profiles never raise a mode: a profile above
-the case and a case above a profile are both refused. Unknown action classes and unknown side effects always block.
+The derived mode is the least mode whose agent set covers every agent-executed step. In a case with no agent-executed
+step anywhere, the derived mode of the case is the least mode whose human set covers every human step; a child without
+an agent step still has none and may not exceed its parent. The derived mode must equal the declared mode, and it is
+judged on the declarations before any check result. Every child declares its own mode; a missing child mode blocks and
+is never inherited, and a summary mode never broadens a child. Profiles never raise a mode: a profile above the case and
+a case above a profile are both refused. Unknown action classes and unknown side effects always block.
 
 The three invariant rows the pack enforces on its own side, quoted from the register:
 
@@ -116,31 +121,85 @@ its label.
   `WAIVER_SCOPE_MISMATCH`. Only a complete waiver for the assessed scope gets the active-waiver reason, and promotion
   stays blocked in every case.
 
-The tenant readiness evaluator below does not take an evaluation instant in 0.3.1. The same rule for its input is
-separate work, and its limits are unchanged.
+In 0.3.1 the tenant readiness evaluator did not take an evaluation instant. Since 0.3.2 it does, as the next section
+says.
 
 ## Readiness evaluator: two entry forms
 
 - Acceptance form: `make readiness-evaluate PACK=banking` runs `ci/handlers/ind_bank_003.py readiness-evaluate banking`
   on the shipped synthetic input `tests/fixtures/banking/evaluator/input` and passes only when the canonical verdict
   equals `tests/fixtures/banking/evaluator/expected.json` byte for byte.
-- Tenant form: `harness-pack readiness-evaluate <pack_root> --input <dir>`. The input directory holds a v1alpha1
-  `source-inventory.json` and the data members it names. The evaluator measures each source, judges it against the
-  pack's DataReadinessPolicy, prints the canonical verdict and exits 0 on READY, otherwise 1. A source whose members
-  carry no record timestamps is observed as of the input snapshot (the latest observation in the input). It refuses a
-  symbolic link, a non-regular file or a path that escapes the input directory, and it never imports `ci/`.
-- Limits of the tenant form: the input carries no evaluation time and no expected record counts. Freshness is
-  therefore measured against the newest observation in the input itself, not against the clock, so an input whose
-  sources are all equally old passes freshness. Completeness takes the expected count from the observed count, so it
-  cannot fall for records that are missing from the input. Clock-based staleness and missing records are the tenant's
-  own checks.
+- Tenant form: `harness-pack readiness-evaluate <pack_root> --input <dir> --evaluation-time <YYYY-MM-DDTHH:MM:SSZ>`. The
+  input directory holds a v1alpha1 `source-inventory.json` and the data members it names. The evaluator measures each
+  source, judges it against the pack's DataReadinessPolicy and prints the canonical verdict. The exit code is 0 on READY
+  and 1 otherwise. It refuses a symbolic link, a non-regular file or a path that escapes the input directory, and it
+  never imports `ci/`.
+
+**Breaking change in 0.3.2:** the tenant form needs `--evaluation-time`. A call without it ends with exit code 2.
+
+### The evaluation instant
+
+The caller gives one fixed UTC instant. It is never the wall clock and never derived from the evidence. Freshness is
+this instant minus the source's latest observation, and the verdict's `evaluationTime` repeats it. The acceptance form
+passes the shipped input's own fixed instant, 2026-01-15T11:48:00Z.
+
+**Before a run:** a declared time after the evaluation instant is refused, an observation or not. A feed of events with
+value dates in the future is therefore refused as a whole, not judged.
+
+### The declared record types
+
+`data/record-types.json` (`banking.data.record-types`) declares, for each source class, the record types and, for each
+type, its fields, its identity field, its required fields, the fields that hold an instant, the one that is the
+observation time, and its references to other types.
+
+| Source class | Record type | Identity | Observation time | References |
+|--------------|-------------|----------|------------------|------------|
+| api | product-rate | `recordId` | `observedAt` | none |
+| events | transaction | `transactionId` | `bookingTime` (`valueTime` is an instant too) | `accountId` to account |
+| files | document | `document` | none (untimed) | none |
+| postgresql | account | `account_id` | `observed_at` | `holder_party_id` to party |
+| postgresql | party | `party_id` | `observed_at` | none |
+
+A member with rows binds to the one type of its source's class whose fields cover all keys in its rows. No such type, or
+more than one, is refused; key order and file names play no part. A member without rows is present and bound to nothing.
+
+### What is measured
+
+- **Duplicates** are counted by the declared identity, over all records of that type in the source. A record whose
+  identity is absent, null, blank, not a string or padded with white space is refused. The same holds for a source's own
+  `id` in the inventory.
+- **Completeness** counts a record only when every declared required field is present and no field is null or blank. A
+  named member that is absent makes its source FAIL with `MISSING_DATA`; the members that are present are still
+  measured.
+- **Classification and provenance** give credit only for a nonblank label and for at least one evidence identifier. A
+  label that is not a string, and a null, blank or non-string evidence identifier, are refused.
+- **Times:** each declared instant must be there, in full form and a real calendar time, or the input is refused. A time
+  in a field that is not declared as an instant is refused too. A source made only of untimed records is observed as of
+  the input snapshot, the latest observation in the input. A timed source never takes another source's time.
+- **Reconciliation** resolves references against the records of every member, and counts an unresolved one only against
+  the source that holds it. An absent, null, blank or non-string reference is unresolved.
+- **The policy** is checked before any verdict: exactly the five metrics, each with both bounds as plain decimals, in
+  order and in range. A tenant may replace the values.
+
+The evaluator reads but does not judge these members, so changing them has no effect on a decision: in the inventory
+`stage`, `synthetic` and each source's `ownerRole`, `custodianRole` and `description`; in the policy `apiVersion`,
+`illustrative`, `tenantReplacementRequired`, `decisionPrecedence`, `missingDataReasonCode` and each class's `label`; and
+in the record-type declaration `apiVersion` and `synthetic`.
 
 The evaluator and `ci/handlers/ind_bank_002.py` agree on all nine readiness fixtures.
+
+### Known limits
+
+- The input carries no expected record counts. Completeness takes the expected count from the observed count, so it
+  cannot fall for records that are missing from the input. Missing records are the tenant's own check.
+- The evaluator does not know whether the given instant is the present time. Choosing it is the caller's part.
+- Completeness looks at presence, null and blank only. It does not check value types: an amount given as `true` or as an
+  empty list counts as present.
+- In a `.json` member only `records` is judged. Members beside it are read for the personal-data scan only.
 
 ## Non-claims
 
 No legal applicability, approval, connector execution, endpoint or credential; no promotion; no held-out answers; no
 personal data; white goods, the dispatcher, the transport and the framework version are unchanged. Packet acceptance
-creates candidate and CI evidence only. The tenant readiness evaluator does not detect clock-based staleness (freshness
-is measured against the newest observation in the input) or records missing from the input (completeness cannot fall
-for them).
+creates candidate and CI evidence only. The tenant readiness evaluator does not compare its evaluation instant with the
+clock, and it does not detect records missing from the input (completeness cannot fall for them).

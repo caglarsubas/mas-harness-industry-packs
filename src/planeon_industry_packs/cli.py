@@ -31,6 +31,7 @@ def _parser() -> argparse.ArgumentParser:
     readiness_evaluate = commands.add_parser("readiness-evaluate")
     readiness_evaluate.add_argument("pack_root", type=Path)
     readiness_evaluate.add_argument("--input", required=True, type=Path)
+    readiness_evaluate.add_argument("--evaluation-time", required=True)
     return parser
 
 
@@ -49,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .readiness import ReadinessInputError, evaluate, verdict_bytes
 
             try:
-                verdict = evaluate(arguments.pack_root, arguments.input)
+                verdict = evaluate(arguments.pack_root, arguments.input, arguments.evaluation_time)
             except ReadinessInputError as exc:
                 print(json.dumps({"accepted": False, "errors": [{"reason": "READINESS_INPUT_REFUSED", "message": str(exc)}], "evidence": EVIDENCE}, sort_keys=True, separators=(",", ":")))
                 return 1

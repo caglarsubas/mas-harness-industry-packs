@@ -32,10 +32,10 @@ from planeon_industry_packs.package import archive_bytes, package_pack  # noqa: 
 PACK_ROOT = ROOT / "packs/banking"
 COMMON_ROOT = ROOT / "common"
 PACK_ID = "banking.financial-services"
-PACK_VERSION = "0.3.1"
-ARCHIVE_NAME = "banking.financial-services-0.3.1.tar.gz"
-PACK_FILE_COUNT = 96
-PACK_RESOURCE_COUNT = 93
+PACK_VERSION = "0.3.2"
+ARCHIVE_NAME = "banking.financial-services-0.3.2.tar.gz"
+PACK_FILE_COUNT = 97
+PACK_RESOURCE_COUNT = 94
 ASSESSMENT_VERSION = "0.2.0"
 COMMON_PACK_DIGEST = "3cfea19e6e0a4a653d63622e250f40001b4f8221ebab18fa5bfc1601b8eddea3"
 TOOLCHAIN_SHA256 = {
@@ -143,7 +143,7 @@ READINESS_RULE = {
     },
 }
 RULE_IDS = ["banking.data.block-unready", "banking.governance.block-unsafe-action"]
-READINESS_IDS = ["banking.data.contract-binding", "banking.data.dataset-lock", "banking.data.readiness-policy"]
+READINESS_IDS = ["banking.data.contract-binding", "banking.data.dataset-lock", "banking.data.readiness-policy", "banking.data.record-types"]
 
 ROLE_IDS = ("business-owner", "domain-owner", "risk-owner", "compliance-owner", "data-steward", "evidence-approver")
 PRODUCT_FAMILIES = ("deposits", "payments", "cards", "consumer-lending", "commercial-lending")
@@ -735,7 +735,7 @@ def check_manifest(pack: ValidatedPack, common: ValidatedPack) -> None:
     if [item["id"] for item in content["rules"]] != RULE_IDS or [item["id"] for item in content["readiness"]] != READINESS_IDS:
         raise ValueError("rule or readiness ids differ")
     if content["providerPreferences"] or [item["id"] for item in content["controls"]] != ["banking.governance.contract-binding", "banking.governance.control-requirements", "banking.integrations.declaration-records", "banking.governance.waiver-policy", "banking.governance.autonomy-policy", "banking.governance.outcome-states", "banking.governance.ai-act-deployer-map"]:
-        raise ValueError("provider preferences stay empty and controls are exactly the IND-BANK-003 set in banking 0.3.1")
+        raise ValueError("provider preferences stay empty and controls are exactly the IND-BANK-003 set in banking 0.3.2")
     if len(pack.files) != PACK_FILE_COUNT or len(pack.resource_ids) != PACK_RESOURCE_COUNT:
         raise ValueError("banking file or resource inventory differs")
     for name, digest in TOOLCHAIN_SHA256.items():

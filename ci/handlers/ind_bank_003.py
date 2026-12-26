@@ -27,19 +27,21 @@ from planeon_industry_packs.readiness import personal_data_hits  # noqa: E402
 
 PACK_ROOT = ROOT / "packs/banking"
 PACK_ID = "banking.financial-services"
-PACK_VERSION = "0.3.1"
-PACK_FILE_COUNT = 96
-PACK_RESOURCE_COUNT = 93
+PACK_VERSION = "0.3.2"
+PACK_FILE_COUNT = 97
+PACK_RESOURCE_COUNT = 94
 EVALUATOR_INPUT = ROOT / "tests/fixtures/banking/evaluator/input"
 EVALUATOR_EXPECTED = ROOT / "tests/fixtures/banking/evaluator/expected.json"
+# The shipped input is judged at this fixed instant, the evaluationTime of expected.json; never the wall clock.
+EVALUATOR_INSTANT = "2026-01-15T11:48:00Z"
 STAGE = "governance-and-regulation"
 INTEGRATION_STAGE = "integration-readiness"
 EVIDENCE = {"published": False, "runtimeEvidence": False, "assuranceEvidence": False, "tenantAcceptance": False}
 
 # Predecessor binding (CONTRACT section 6): the post-edit bytes of 001 and 002, frozen at build.
 PREDECESSOR_FILE_DIGESTS = {
-    "ci/handlers/ind_bank_001.py": "23ffe5993e3b3328e13676d9663d2069ca11604a28965c6e94caeb9c1ee83002",
-    "ci/handlers/ind_bank_002.py": "1d72372757a16b6c6e947da0516c45d8fdfd2ceb8c36888e44841264a28617d9",
+    "ci/handlers/ind_bank_001.py": "a8185280276cbe734f4e3e23351c96474e9a3037b183c628c2f52783214e84dc",
+    "ci/handlers/ind_bank_002.py": "8c3c6cf80a8d5427f4631d3f20aca251fe9e1681068aedc92419c9f5986a3ec1",
 }
 PREDECESSOR_MODULE = "ind_bank_001_for_ind_bank_003"
 
@@ -213,6 +215,7 @@ WAIVER_SCENARIO_FIELDS = {"evaluationTime", "assessedScopeId", "waiver"}
 COMPENSATION_MODES = {"COMPENSATE", "OUTCOME_REVIEW_ONLY"}
 # The stable-identifier form ci/handlers/ind_wg_003.py applies, copied as a pattern.
 STABLE_ID = re.compile(r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$")
+FULL_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
 class Refusal(ValueError):
@@ -226,6 +229,8 @@ def _sha256(value: bytes) -> str:
 def _time(value: Any, label: str) -> datetime:
     if not isinstance(value, str):
         raise Refusal(f"time is not a string: {label}")
+    if FULL_TIME.fullmatch(value) is None:
+        raise Refusal(f"time is not in the full form YYYY-MM-DDTHH:MM:SSZ: {label}")
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -500,7 +505,11 @@ def evaluate_case(case: dict[str, Any], records: dict[str, Any]) -> None:
                 raise Decision("ACTION_NOT_ADMITTED_AT_MODE")
         check_write(step, action, autonomy, evaluation_time)
 
-    derived = max((min(rank[mode] for mode in actions[step["actionClass"]]["agentModes"]) for step, _, _ in steps if step["executor"] == "AGENT"), default=1)
+    # Without an agent step anywhere, the case's derived mode is the least one whose human set covers every human step.
+    derived = max(
+        (min(rank[mode] for mode in actions[step["actionClass"]]["agentModes"]) for step, _, _ in steps if step["executor"] == "AGENT"),
+        default=max((min(rank[mode] for mode in actions[step["actionClass"]]["humanExecutorModes"]) for step, _, _ in steps if step["executor"] != "AGENT"), default=1),
+    )
     if derived != rank[declared]:
         raise Decision("DERIVED_MODE_MISMATCH")
     check_child_modes(case, actions, rank)
@@ -702,7 +711,7 @@ def run_governance() -> tuple[dict[str, Any], bool]:
 
 
 def run_readiness() -> tuple[bytes, bool]:
-    verdict = canonical_json_bytes(readiness_evaluate(PACK_ROOT, EVALUATOR_INPUT))
+    verdict = canonical_json_bytes(readiness_evaluate(PACK_ROOT, EVALUATOR_INPUT, EVALUATOR_INSTANT))
     return verdict, verdict == EVALUATOR_EXPECTED.read_bytes()
 
 

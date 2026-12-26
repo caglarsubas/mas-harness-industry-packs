@@ -64,7 +64,7 @@ def test_governance_form_meets_every_label() -> None:
     report, accepted = HANDLER.run_governance()
     assert accepted is True
     assert report["vectorCount"] == 46 and report["vectorsMeetingLabel"] == 46 and report["mismatches"] == []
-    assert report["packVersion"] == "0.3.1"
+    assert report["packVersion"] == "0.3.2"
     assert report["evidence"] == {"published": False, "runtimeEvidence": False, "assuranceEvidence": False, "tenantAcceptance": False}
 
 
@@ -443,3 +443,67 @@ def test_waiver_scenario_names_the_assessed_scope(records) -> None:
     with pytest.raises(HANDLER.Decision) as caught:
         HANDLER.evaluate_waiver(scenario, records)
     assert caught.value.code == "WAIVER_FIELDS_NOT_CLOSED"
+
+
+# People-only cases (owner, 2026-12-26): with a submission, a case that only people act in may pass at exactly A2.
+def test_people_only_case_with_a_submission_passes_at_exactly_a2(records) -> None:
+    def people(mode: str, steps: list[dict], children: list[dict] | None = None, profiles: list[str] | None = None) -> dict:
+        case = _case("ready-a2-human-submit")
+        case.update(declaredMode=mode, effectiveMode=mode, steps=copy.deepcopy(steps), children=children or [])
+        if profiles is not None:
+            case["profiles"] = profiles
+        return case
+
+    def submission(**approval) -> dict:
+        step = _human_submit()
+        step["write"]["approval"].update(approval)
+        return step
+
+    payment = _human_submit()
+    payment.update(stepId="step-payment", actionClass="approve_payment")
+    assert _code(people("A1", [submission()]), records) == "ACTION_NOT_ADMITTED_AT_MODE"
+    assert _code(people("A2", [submission()]), records) is None
+    assert _code(people("A3", [submission()]), records) == "DERIVED_MODE_MISMATCH"
+    assert _code(people("A2", [submission(approverRefs=[FIRST])]), records) == "APPROVER_QUORUM_NOT_MET"
+    assert _code(people("A2", [submission(approverRefs=[MAKER, FIRST])]), records) == "SELF_APPROVAL"
+    assert _code(people("A2", [submission(expiresAt="2026-01-15T13:00:00Z")]), records) == "APPROVAL_EXPIRED"
+    assert _code(people("A2", [], [_child("A2", [submission()])]), records) is None
+    assert _code(people("A1", [], [_child("A2", [submission()])]), records) == "DERIVED_MODE_MISMATCH"
+    assert _code(people("A2", [submission(), payment]), records) is None
+    assert _code(people("A1", [payment], profiles=["IP18"]), records) is None
+    assert _code(people("A2", [payment]), records) == "DERIVED_MODE_MISMATCH"
+    by_agent = submission()
+    by_agent["executor"] = "AGENT"
+    assert _code(people("A2", [by_agent]), records) == "AGENT_SUBMIT_FORBIDDEN"
+
+
+# Every time the handler parses is written in full; a missing leading zero is a refusal, never a decision.
+def test_times_without_their_leading_zeros_are_refused(records) -> None:
+    case = _case("ready-a3-task-update")
+    for value in ("2026-1-15T13:04:09Z", "2026-01-5T13:04:09Z", "2026-01-15T9:04:09Z", "2026-01-15T13:4:09Z", "2026-01-15T13:04:9Z"):
+        case["evaluationTime"] = value
+        with pytest.raises(HANDLER.Refusal, match="full form .*: evaluationTime"):
+            HANDLER.evaluate_case(case, records)
+    case["evaluationTime"] = "2026-01-15T13:04:09Z"
+    assert _code(case, records) is None
+    for field, value in (("decisionTime", "2026-01-15T9:00:00Z"), ("expiresAt", "2026-1-16T12:00:00Z")):
+        with pytest.raises(HANDLER.Refusal, match=f"full form .*: {field}"):
+            HANDLER.evaluate_case(_approval_case(**{field: value}), records)
+    for field, value in (("evaluationTime", "2026-01-15T12:0:00Z"), ("expiresAt", "2026-02-1T12:00:00Z")):
+        scenario = copy.deepcopy(_vector("fail-active-waiver-promotion-blocked")["scenario"])
+        (scenario if field == "evaluationTime" else scenario["waiver"])[field] = value
+        with pytest.raises(HANDLER.Refusal, match=f"full form .*: {field}"):
+            HANDLER.evaluate_waiver(scenario, records)
+
+
+# A malformed assessed scope never earns the active-waiver reason; the behaviour is that of 0.3.1.
+def test_waiver_beside_a_malformed_assessed_scope_never_counts_as_active(records) -> None:
+    for value in (None, "", " ", "ab", 0, []):
+        for same, code in ((False, "WAIVER_SCOPE_MISMATCH"), (True, "WAIVER_INCOMPLETE")):
+            scenario = copy.deepcopy(_vector("fail-active-waiver-promotion-blocked")["scenario"])
+            scenario["assessedScopeId"] = value
+            if same:
+                scenario["waiver"]["scopeId"] = value
+            with pytest.raises(HANDLER.Decision) as caught:
+                HANDLER.evaluate_waiver(scenario, records)
+            assert caught.value.code == code, (value, same)

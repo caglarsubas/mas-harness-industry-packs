@@ -1,0 +1,62 @@
+{
+  "apiVersion": "harness.planeon.ai/data-record-types/v1alpha1",
+  "kind": "DataRecordTypes",
+  "id": "banking.data.record-types",
+  "stage": "data-readiness",
+  "synthetic": true,
+  "sourceClasses": {
+    "api": [
+      {
+        "recordType": "product-rate",
+        "fields": ["recordId", "productFamily", "rateType", "rateBasisPoints", "observedAt"],
+        "identityField": "recordId",
+        "requiredFields": ["recordId", "productFamily", "rateType", "rateBasisPoints", "observedAt"],
+        "instantFields": ["observedAt"],
+        "observationTimeField": "observedAt",
+        "references": []
+      }
+    ],
+    "events": [
+      {
+        "recordType": "transaction",
+        "fields": ["transactionId", "accountId", "transactionType", "amount", "currency", "bookingTime", "valueTime"],
+        "identityField": "transactionId",
+        "requiredFields": ["transactionId", "accountId", "transactionType", "amount", "currency", "bookingTime", "valueTime"],
+        "instantFields": ["bookingTime", "valueTime"],
+        "observationTimeField": "bookingTime",
+        "references": [{"field": "accountId", "recordType": "account", "identityField": "account_id"}]
+      }
+    ],
+    "files": [
+      {
+        "recordType": "document",
+        "fields": ["document", "text"],
+        "identityField": "document",
+        "requiredFields": ["document", "text"],
+        "instantFields": [],
+        "observationTimeField": null,
+        "references": []
+      }
+    ],
+    "postgresql": [
+      {
+        "recordType": "account",
+        "fields": ["account_id", "holder_party_id", "product_family", "status", "opened_date", "observed_at"],
+        "identityField": "account_id",
+        "requiredFields": ["account_id", "holder_party_id", "product_family", "status", "opened_date", "observed_at"],
+        "instantFields": ["observed_at"],
+        "observationTimeField": "observed_at",
+        "references": [{"field": "holder_party_id", "recordType": "party", "identityField": "party_id"}]
+      },
+      {
+        "recordType": "party",
+        "fields": ["party_id", "segment", "party_type", "observed_at"],
+        "identityField": "party_id",
+        "requiredFields": ["party_id", "segment", "party_type", "observed_at"],
+        "instantFields": ["observed_at"],
+        "observationTimeField": "observed_at",
+        "references": []
+      }
+    ]
+  }
+}
